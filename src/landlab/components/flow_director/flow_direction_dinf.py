@@ -278,10 +278,10 @@ def flow_directions_dinf(grid, elevs="topographic__elevation", baselevel_nodes=N
 
     # for irregular grids, d1 and d2 will need to be matrices
     d1 = np.array(
-        [grid.dx, grid.dy, grid.dy, grid.dx, grid.dx, grid.dy, grid.dy, grid.dy]
+        [grid.dx, grid.dy, grid.dy, grid.dx, grid.dx, grid.dy, grid.dy, grid.dx]
     )
     d2 = np.array(
-        [grid.dx, grid.dx, grid.dy, grid.dy, grid.dx, grid.dx, grid.dy, grid.dy]
+        [grid.dy, grid.dx, grid.dx, grid.dy, grid.dy, grid.dx, grid.dx, grid.dy]
     )
 
     thresh = np.arctan(d2 / d1)
