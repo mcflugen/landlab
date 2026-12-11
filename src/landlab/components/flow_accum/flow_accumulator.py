@@ -23,6 +23,8 @@ from landlab.components.flow_accum._utils import make_depression_finder
 from landlab.components.flow_accum._utils import make_flow_director
 from landlab.components.flow_accum._utils import select_keywords
 from landlab.components.flow_accum._utils import validate_routing_components
+from landlab.core.component_utils import validate_field
+from landlab.core.component_utils import resolve_field
 from landlab.core.utils import as_id_array
 from landlab.utils.return_array import return_array_at_node
 
@@ -672,8 +674,9 @@ class FlowAccumulator(Component):
         self._test_water_inputs(grid, runoff_rate)
 
         # save elevations and node_cell_area to class properties.
-        self._surface = surface
-        self._surface_values = return_array_at_node(grid, surface)
+        # self._surface = surface
+        # self._surface_values = return_array_at_node(grid, surface)
+        self._surface = validate_field(surface, grid=self.grid, at="node")
 
         if isinstance(self._grid, NetworkModelGrid):
             try:
@@ -714,7 +717,11 @@ class FlowAccumulator(Component):
         # lake/depression handler, if specified.
         director_keywords = select_keywords(kwargs, FLOW_DIRECTOR_KEYWORDS)
         self._flow_director = make_flow_director(
-            flow_director, grid, surface, director_keywords
+            flow_director,
+            grid,
+            # surface,
+            resolve_field(self._surface, grid=self.grid, at="node"),
+            director_keywords
         )
 
         depression_finder_keywords = select_keywords(kwargs, DEPRESSION_FINDER_KEYWORDS)
@@ -731,7 +738,8 @@ class FlowAccumulator(Component):
     @property
     def surface_values(self):
         """Values of the surface over which flow is accumulated."""
-        return self._surface_values
+        return resolve_field(self._surface, grid=self.grid, at="node")
+        # return self._surface_values
 
     @property
     def flow_director(self):
