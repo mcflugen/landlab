@@ -1,9 +1,60 @@
 cimport cython
+from libc.stdlib cimport free
+from libc.stdlib cimport malloc
 
 # https://cython.readthedocs.io/en/stable/src/userguide/fusedtypes.html
 ctypedef fused id_t:
     cython.integral
     long long
+
+
+ctypedef fused float_or_int:
+    cython.integral
+    long long
+    cython.floating
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+cpdef int _propagate_downstream(
+    const id_t [::1] receivers,
+    const id_t [::1] nodes,
+    const float_or_int [::1] values,
+    float_or_int [::1] out,
+) noexcept nogil:
+    cdef Py_ssize_t n_nodes = len(receivers)
+    cdef Py_ssize_t n_walks = len(nodes)
+    cdef Py_ssize_t node
+    cdef Py_ssize_t walk
+    cdef float_or_int value
+    cdef Py_ssize_t * visited = <Py_ssize_t*>malloc(n_nodes * sizeof(Py_ssize_t))
+
+    if visited == NULL:
+        return 1
+
+    try:
+        for node in range(n_nodes):
+            visited[node] = -1
+
+        for walk in range(n_walks):
+            node = nodes[walk]
+            value = values[walk]
+
+            while True:
+                if visited[node] == walk:
+                    return 2
+                visited[node] = walk
+
+                out[node] = out[node] + value
+                if receivers[node] == node:
+                    break
+
+                node = receivers[node]
+    finally:
+        free(visited)
+
+    return 0
 
 
 @cython.boundscheck(False)

@@ -11,6 +11,10 @@ together.
 """
 
 import numpy as np
+from numpy.typing import ArrayLike
+from numpy.typing import NDArray
+from requireit import require_array
+from requireit import require_like
 
 from landlab import Component  # for type tests
 from landlab import FieldError
@@ -19,9 +23,14 @@ from landlab import RasterModelGrid
 from landlab import VoronoiDelaunayGrid
 from landlab.components.flow_accum import flow_accum_bw
 from landlab.components.flow_accum import flow_accum_to_n
+from landlab.core.component_utils import FieldLike
+from landlab.core.component_utils import resolve_field
+from landlab.core.component_utils import validate_field
 from landlab.core.messages import warning_message
 from landlab.core.utils import as_id_array
+from landlab.core.utils import require_id_array
 from landlab.utils.return_array import return_array_at_node
+from landlab.grid.nodestatus import NodeStatus
 
 from ..depression_finder.floodstatus import FloodStatus
 
@@ -744,6 +753,20 @@ class FlowAccumulator(Component):
             kwdstr = " ".join(list(self._kwargs.keys()))
             raise ValueError(f"Extra kwargs passed to FlowAccumulator:{kwdstr}")
 
+    def find_outlet_nodes(self):
+        """Boundary nodes that receive themselves."""
+        # boundary = self._grid.boundary_nodes
+        boundary = self._grid.perimeter_nodes
+        receivers = self._grid.at_node["flow__receiver_node"]
+
+        if receivers.ndim == 1:
+            is_outlet = receivers[boundary] == boundary
+        else:
+            is_outlet = receivers[boundary, 0] == boundary
+        is_not_closed = self._grid.status_at_node[boundary] != NodeStatus.CLOSED
+
+        return boundary[is_outlet & is_not_closed]
+
     @property
     def surface_values(self):
         """Values of the surface over which flow is accumulated."""
@@ -1246,6 +1269,32 @@ class FlowAccumulator(Component):
         )
         return (a, q)
 
+    def add_upstream_area(self, nodes: ArrayLike, areas: ArrayLike) -> None:
+        self.accumulate_downstream(nodes, areas, field="drainage_area")
+
+    def accumulate_downstream(
+        self, nodes: ArrayLike, values: ArrayLike, *, field: FieldLike | None = None
+    ) -> NDArray:
+        receivers = self._grid.at_node["flow__receiver_node"]
+        if receivers.ndim != 1:
+            raise NotImplementedError(
+                "add_upstream only supports route-to-one flow routing."
+            )
+
+        if field is None:
+            return propagate_downstream(receivers, nodes, values)
+
+        out = resolve_field(
+            validate_field(field, grid=self._grid, at="node"),
+            grid=self._grid,
+            at="node",
+        )
+        require_array(out, shape=("n_nodes", ), writable=True, name="field")
+
+        out += propagate_downstream(receivers, nodes, values)
+
+        return out
+
     def run_one_step(self):
         """Accumulate flow and save to the model grid.
 
@@ -1264,6 +1313,74 @@ class FlowAccumulator(Component):
         the flow director or the depression finder.
         """
         self.accumulate_flow()
+
+
+def propagate_downstream(
+    receivers: ArrayLike,
+    nodes: ArrayLike,
+    values: ArrayLike,
+) -> NDArray:
+    from landlab.components.flow_accum.cfuncs import _propagate_downstream
+
+    n_nodes = len(receivers)
+
+    receivers = require_id_array(
+        np.asarray(receivers),
+        max_id=n_nodes - 1,
+        bad_id=None,
+        shape=("n_nodes",),
+        name="receivers"
+    )
+    nodes = require_id_array(
+        np.asarray(nodes), max_id=n_nodes - 1, bad_id=None, shape=("n", ), name="nodes"
+    )
+    values = require_like(
+        np.asarray(values),
+        nodes,
+        shape=True,
+        dtype=False,
+        name="values",
+        other_name="nodes",
+    )
+
+    propagated = np.zeros(n_nodes, dtype=values.dtype)
+
+    if nodes.size == 0:
+        return propagated
+
+    require_array(receivers, contiguous=True, name="receivers")
+    require_array(nodes, contiguous=True, name="nodes")
+    require_array(values, contiguous=True, name="values")
+
+    status = _propagate_downstream(
+        np.require(receivers, dtype=np.intp),
+        np.require(nodes, dtype=np.intp),
+        values,
+        out=propagated,
+    )
+
+    if status == 1:
+        raise MemoryError("unable to allocate memory")
+    elif status == 2:
+        raise ValueError(f"receivers must not contain closed loops")
+
+    # visited = np.empty(n_nodes, dtype=bool)
+    # propagated = np.zeros(n_nodes, dtype=values.dtype)
+    # for node, value in zip(nodes, values):
+    #     visited.fill(False)
+
+    #     while True:
+    #         if visited[node]:
+    #             raise ValueError(f"receivers must not contain closed loops")
+    #         visited[node] = True
+
+    #         propagated[node] += value
+    #         if receivers[node] == node:
+    #             break
+
+    #         node = receivers[node]
+
+    return propagated
 
 
 if __name__ == "__main__":  # pragma: no cover
