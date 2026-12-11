@@ -13,7 +13,9 @@ KRB Feb 2017
 import numpy as np
 
 from landlab.core.utils import as_id_array
-from landlab.utils.return_array import return_array_at_node
+from landlab.core.component_utils import resolve_field
+from landlab.core.component_utils import validate_field
+from landlab.grid.raster import RasterModelGrid
 
 
 def flow_directions_dinf(grid, elevs="topographic__elevation", baselevel_nodes=None):
@@ -157,14 +159,12 @@ def flow_directions_dinf(grid, elevs="topographic__elevation", baselevel_nodes=N
            [ 0.40966553,  0.59033447],
            [ 0.40966553,  0.59033447]])
     """
-    try:
-        grid.d8s_at_node
-    except AttributeError as exc:
+    if not isinstance(grid, RasterModelGrid):
         raise NotImplementedError(
-            "Dinfinity is currently implemented for Raster grids only"
-        ) from exc
-    # get elevs
-    elevs = np.copy(return_array_at_node(grid, elevs))
+            "Dinfinity is currently implemented for raster-grids only"
+        )
+    validate_field(elevs, grid=grid, at="node")
+    elevs = resolve_field(elevs, grid=grid, at="node").copy()
 
     # find where there are closed nodes.
     closed_nodes = grid.status_at_node == grid.BC_NODE_IS_CLOSED
@@ -176,14 +176,14 @@ def flow_directions_dinf(grid, elevs="topographic__elevation", baselevel_nodes=N
     # Step 1, some basic set-up, gathering information about the grid.
 
     # Calculate the number of nodes.
-    num_nodes = len(elevs)
+    # num_nodes = len(elevs)
 
     # Set the number of receivers and facets.
     num_receivers = 2
     num_facets = 8
 
     # Create a node array
-    node_id = np.arange(num_nodes)
+    node_id = np.arange(grid.number_of_nodes)
 
     # create an array of the triangle numbers
     tri_numbers = np.arange(num_facets)
@@ -287,10 +287,10 @@ def flow_directions_dinf(grid, elevs="topographic__elevation", baselevel_nodes=N
     thresh = np.arctan(d2 / d1)
 
     # Step 4, Initialize receiver and proportion arrays
-    receivers = grid.BAD_INDEX * np.ones((num_nodes, num_receivers), dtype=int)
-    receiver_closed = grid.BAD_INDEX * np.ones((num_nodes, num_receivers), dtype=int)
+    receivers = np.full((num_nodes, num_receivers), grid.BAD_INDEX, dtype=int)
+    receiver_closed = np.full((num_nodes, num_receivers), grid.BAD_INDEX, dtype=int)
     proportions = np.zeros((num_nodes, num_receivers), dtype=float)
-    receiver_links = grid.BAD_INDEX * np.ones((num_nodes, num_receivers), dtype=int)
+    receiver_links = np.full((num_nodes, num_receivers), grid.BAD_INDEX, dtype=int)
     slopes_to_receivers = np.zeros((num_nodes, num_receivers), dtype=float)
 
     # Step  5  begin the algorithm in earnest
